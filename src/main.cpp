@@ -11,11 +11,12 @@
 
 namespace {
 enum { IDC_HOST = 100, IDC_USER, IDC_PASS, IDC_REMEMBER, IDC_DISPLAY, IDC_FULL, IDC_SWAP, IDC_CONNECT, IDC_STATUS, IDC_LIST, IDC_NAME, IDC_SAVE, IDC_CANCELCOPY, IDC_ADD, IDC_BACK, IDC_UNDO, IDC_TITLE, IDC_HINT };
-enum { WM_SESSION_STATUS = WM_APP + 1, WM_SESSION_FAILED, WM_SESSION_PICTURE, WM_SESSION_CURSOR, WM_SESSION_CLIP, WM_SESSION_NAME, WM_SESSION_DRAG, WM_SESSION_FOLDER, WM_DEVICE_LOST = WM_APP + 9, WM_SESSION_COPY, WM_DRAG_OUT };
+enum { WM_SESSION_STATUS = WM_APP + 1, WM_SESSION_FAILED, WM_SESSION_PICTURE, WM_SESSION_CURSOR, WM_SESSION_CLIP, WM_SESSION_NAME, WM_SESSION_DRAG, WM_SESSION_FOLDER, WM_DEVICE_LOST = WM_APP + 9, WM_SESSION_COPY, WM_DRAG_OUT, WM_SESSION_MOVED };
 enum { SC_MV_FULL = 0x1010, SC_MV_MUTE = 0x1020, SC_MV_SWAP = 0x1030 };
 
 HINSTANCE inst; HWND form, viewer, panel, panelButton, bar; TransferStatus panelShows; HFONT font, smallFont, titleFont, boldFont, glyphFont, bigGlyphFont; HHOOK hook; UINT dpi = 96;
 std::unique_ptr<Renderer> renderer; std::unique_ptr<AudioOut> audioOut; std::unique_ptr<Session> session;
+std::wstring movedTo; // the name that reached the Mac when its address did not
 std::wstring hostName, hostTitle, macName, savePw, editing; bool wantSave = false; bool full = false, wantFull = false, swapKeys = false, shown = false, fullHinted = false;
 WINDOWPLACEMENT windowed{sizeof(WINDOWPLACEMENT)};
 HCURSOR macCursor; DWORD clipSeq = 0; int clipTries = 0;
@@ -136,12 +137,12 @@ void startSession() {
         z.sw = std::max(800, int(w * k / d) & ~1); z.sh = std::max(600, int(h * k / d) & ~1); z.pw = z.sw * d; z.ph = z.sh * d;
     }
     cfg.pixelW = z.pw; cfg.pixelH = z.ph; cfg.pointW = z.sw; cfg.pointH = z.sh;
-    hostName = host; progressText = L"Connecting..."; setBusy(true); shown = false; fullHinted = false;
+    hostName = host; movedTo.clear(); progressText = L"Connecting..."; setBusy(true); shown = false; fullHinted = false;
     try {
         renderer = std::make_unique<Renderer>(viewer); audioOut = std::make_unique<AudioOut>();
         SessionEvents ev;
         auto text = [](UINT msg) { return [msg](const std::string& s) { PostMessageW(viewer, msg, 0, LPARAM(new std::wstring(widen(s)))); }; };
-        ev.status = text(WM_SESSION_STATUS); ev.failed = text(WM_SESSION_FAILED); ev.clipboard = text(WM_SESSION_CLIP); ev.macName = text(WM_SESSION_NAME);
+        ev.status = text(WM_SESSION_STATUS); ev.failed = text(WM_SESSION_FAILED); ev.clipboard = text(WM_SESSION_CLIP); ev.macName = text(WM_SESSION_NAME); ev.moved = text(WM_SESSION_MOVED);
         ev.macDrag = [](const std::vector<std::string>& p) { PostMessageW(viewer, WM_SESSION_DRAG, 0, LPARAM(new std::vector<std::string>(p))); };
         ev.dropFolder = [](uint32_t token, const std::string& f) { PostMessageW(viewer, WM_SESSION_FOLDER, token, LPARAM(new std::string(f))); };
         ev.transfer = [](const TransferStatus& t) { PostMessageW(viewer, WM_SESSION_COPY, 0, LPARAM(new TransferStatus(t))); };
@@ -438,6 +439,10 @@ double shownAt = 0;
 void showViewer() {
     shown = true; shownAt = now();
     if (hostTitle == hostName && !macName.empty()) hostTitle = macName;
+    if (wantSave && !movedTo.empty()) { // from now on by name, which goes on working when the address changes
+        editing = hostName; if (size_t c = hostName.find(L':'); c != std::wstring::npos) movedTo += hostName.substr(c);
+        if (hostTitle == hostName) hostTitle = movedTo; hostName = movedTo;
+    }
     if (wantSave) { saveMac(hostName, hostTitle == hostName ? L"" : hostTitle, trim(textOf(item(IDC_USER))), savePw); wantSave = false; }
     SecureZeroMemory(savePw.data(), savePw.size() * 2); savePw.clear();
     int vw = renderer->videoW, vh = renderer->videoH; UINT d = GetDpiForWindow(viewer);
@@ -528,6 +533,7 @@ LRESULT CALLBACK viewerProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_SESSION_CLIP: { std::unique_ptr<std::wstring> s(reinterpret_cast<std::wstring*>(lp)); if (session && shown) clipboardFromMac(*s); return 0; }
     case WM_SESSION_CURSOR: { std::unique_ptr<CursorShape> s(reinterpret_cast<CursorShape*>(lp)); if (session) setMacCursor(*s); return 0; }
     case WM_SESSION_NAME: { std::unique_ptr<std::wstring> s(reinterpret_cast<std::wstring*>(lp)); if (session) macName = trim(*s); return 0; }
+    case WM_SESSION_MOVED: { std::unique_ptr<std::wstring> s(reinterpret_cast<std::wstring*>(lp)); if (session) movedTo = *s; return 0; }
     case WM_SESSION_DRAG: { std::unique_ptr<std::vector<std::string>> p(reinterpret_cast<std::vector<std::string>*>(lp)); if (session && !dragLive && !draggingOut) { macFiles = std::move(*p); maybeDragOut(); } return 0; }
     case WM_SESSION_FOLDER: {
         std::unique_ptr<std::string> f(reinterpret_cast<std::string*>(lp)); auto it = dropped.find(uint32_t(wp)); if (!session || it == dropped.end()) return 0;

@@ -1,4 +1,5 @@
 #include "session.h"
+#include "bonjour.h"
 #include "aac_eld.h"
 #include "zlib_lite.h"
 #include <mstcpip.h>
@@ -74,12 +75,11 @@ void Session::run() {
     catch (std::exception& e) { die(e.what()); }
 }
 
-void Session::connectTcp() {
-    status("Connecting...");
+SOCKET Session::dial(const std::string& host, int& err) {
     addrinfoW hints{}, *res = nullptr; hints.ai_socktype = SOCK_STREAM; hints.ai_family = AF_UNSPEC;
-    if (GetAddrInfoW(widen(cfg_.host).c_str(), std::to_wstring(cfg_.port).c_str(), &hints, &res) || !res)
-        throw Error("Could not find \"" + cfg_.host + "\". Check the address.");
-    int err = 0; SOCKET s = INVALID_SOCKET;
+    if (GetAddrInfoW(widen(host).c_str(), std::to_wstring(cfg_.port).c_str(), &hints, &res) || !res)
+        throw Error("Could not find \"" + host + "\". Check the address.");
+    SOCKET s = INVALID_SOCKET;
     for (auto* a = res; a && !quit_; a = a->ai_next) {
         s = socket(a->ai_family, SOCK_STREAM, IPPROTO_TCP);
         u_long nb = 1; ioctlsocket(s, FIONBIO, &nb);
@@ -93,6 +93,18 @@ void Session::connectTcp() {
         closesocket(s); s = INVALID_SOCKET;
     }
     FreeAddrInfoW(res);
+    return s;
+}
+void Session::connectTcp() {
+    status("Connecting...");
+    int err = 0; SOCKET s = dial(cfg_.host, err);
+    if (s == INVALID_SOCKET && err != WSAECONNREFUSED && !quit_) { // perhaps it moved to another network
+        in_addr v4;
+        if (inet_pton(AF_INET, cfg_.host.c_str(), &v4) == 1) {
+            status("Looking for the Mac...");
+            if (std::string name = findMacByAddress(cfg_.host, quit_, 5); !name.empty()) { s = dial(name, err); if (s != INVALID_SOCKET && ev_.moved) ev_.moved(name); }
+        }
+    }
     if (s == INVALID_SOCKET) throw Error(err == WSAECONNREFUSED
         ? "The Mac refused the connection. Turn on Screen Sharing in System Settings > General > Sharing."
         : "The Mac did not answer. Check that it is awake, on this network, and that Screen Sharing is on.");

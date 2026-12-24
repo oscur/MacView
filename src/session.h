@@ -18,6 +18,7 @@ struct SessionEvents { // called from the session's threads
     std::function<void(const std::string&)> status;
     std::function<void(const std::string&)> failed; // the session is over
     std::function<void()> firstPicture;
+    std::function<void(const std::string&)> moved; // the address did not answer, but the same Mac was reached by this name
     std::function<void(const CursorShape&)> cursor;
     std::function<void(const std::string&)> clipboard; // UTF-8 text from the Mac
     std::function<void(const std::string&)> macName;
@@ -52,6 +53,7 @@ private:
     struct Out { Bytes data; int kind; }; // kind 0 message, 1 pointer move (coalesced), 2 click to be sealed, 3 held-button move (both)
     void run();
     void connectTcp();
+    SOCKET dial(const std::string& host, int& err);
     void login();
     void serve();
     void rect(uint32_t enc, int x, int y, int w, int h);
