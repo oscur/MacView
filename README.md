@@ -18,6 +18,9 @@ Windows may warn about an unknown publisher the first time. Then click **Add a M
 Leave *Save this Mac* ticked and it joins **Your Macs** once it has connected: from then on, one click on it connects.
 The dots beside a Mac (or a right-click) edit or remove it. Screen size, full screen and the Ctrl key are set per Mac.
 
+If a saved IP address stops answering, MacView looks for the Mac that announces that address on your network, connects to it
+by name and saves the name instead.
+
 **Full screen** shows only the Mac: no title bar, no taskbar. Rest the pointer on the middle of the top edge and a small
 bar appears with mute, minimize, exit full screen and disconnect; it goes away with the pointer.
 
@@ -44,6 +47,8 @@ sound plays on this PC. That is how Apple's High Performance mode works. Only on
 The log is `%LOCALAPPDATA%\MacView\macview.log`, rewritten each time the app starts. It holds no passwords or typed keys.
 While video plays it records frame rate, delay and packet loss every second.
 
+If the graphics driver has a fault, a saved Mac is reconnected by itself.
+
 ## Security
 
 You sign in with Apple's Diffie-Hellman account login (type 30); the password is encrypted, and everything after
@@ -66,6 +71,7 @@ file copies in both directions while video plays.
 | File | |
 |---|---|
 | `src/session.*` | sign-in, encrypted control connection, display setup, UDP receive |
+| `src/bonjour.*` | finding a Mac by name when its address stops answering |
 | `src/media_proto.*` | media offer, SRTP, RTCP, HEVC packets |
 | `src/nvdec.*`, `src/render.*` | GPU decoding, frame pacing, drawing |
 | `src/aac_eld.*`, `src/audio.*` | sound decoding and playback |
