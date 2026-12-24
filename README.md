@@ -13,7 +13,8 @@ Nothing is installed on the Mac.
 
 ## Use
 
-Build it (see below), run `build\MacView.exe`, click **Add a Mac**, and enter its IP address and the user name and password you use on it.
+Download the zip from [Releases](https://github.com/oscur/MacView/releases/latest), unpack it and run `MacView.exe` (or build it, see below). It is not signed, so
+Windows may warn about an unknown publisher the first time. Then click **Add a Mac**, and enter its IP address and the user name and password you use on it.
 Leave *Save this Mac* ticked and it joins **Your Macs** once it has connected: from then on, one click on it connects.
 The dots beside a Mac (or a right-click) edit or remove it. Screen size, full screen and the Ctrl key are set per Mac.
 
