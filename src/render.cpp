@@ -74,6 +74,12 @@ Renderer::~Renderer() {
 }
 void Renderer::resized() { { std::lock_guard<std::mutex> l(m_); dirty_ = true; } cv_.notify_all(); }
 
+void Renderer::reportLost(const char* why) {
+    if (lost_.exchange(true)) return;
+    logf("d3d: graphics device lost %s, reason 0x%08lx", why, dev_->GetDeviceRemovedReason());
+    PostMessageW(hwnd_, WM_APP + 9, 0, 0);
+}
+
 void Renderer::submit(FramePtr f) {
     videoW = f->width; videoH = f->height;
     std::lock_guard<std::mutex> l(m_);
@@ -161,7 +167,7 @@ void Renderer::loop() {
         WaitForSingleObject(wait_, 100);
         draw(*f);
         HRESULT r = swap_->Present(1, 0);
-        if (r == DXGI_ERROR_DEVICE_REMOVED || r == DXGI_ERROR_DEVICE_RESET) { logf("d3d: device lost 0x%08lx", r); PostMessageW(hwnd_, WM_APP + 9, 0, 0); break; }
+        if (r == DXGI_ERROR_DEVICE_REMOVED || r == DXGI_ERROR_DEVICE_RESET) { reportLost("while drawing"); break; }
         if (fresh) {
             double t = now(); std::lock_guard<std::mutex> l(m_);
             if (lastShown_ > 0) gaps_.push_back(float((t - lastShown_) * 1000));

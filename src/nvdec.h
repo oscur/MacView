@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include "util.h"
 #include <d3d11_4.h>
 #include <wrl/client.h>
@@ -26,6 +27,7 @@ public:
     bool decode(const Bytes& annexB, uint32_t ts, double arrived); // false when the picture failed
     void setVisible(int w, int h); // the display's size, to trim coding padding the stream does not declare
     void flush();
+    static std::atomic<bool> testFault; // makes every picture fail, as a graphics driver fault does; for tests
 private:
     struct Impl; std::unique_ptr<Impl> d;
 };

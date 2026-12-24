@@ -152,6 +152,7 @@ struct Decoder::Impl {
             }
             api().unmap(planes, f->cuda, nullptr);
             api().unmapFrame(dec, src);
+            if (testFault) r = 999;
             ck(r, "copying the picture");
             f->ts = ts; f->arrived = arrived; f->first = first; first = false;
             onFrame(f);
@@ -165,6 +166,7 @@ struct Decoder::Impl {
     }
 };
 
+std::atomic<bool> Decoder::testFault{false};
 Decoder::Decoder(ID3D11Device* device, IDXGIAdapter* adapter, std::function<void(FramePtr)> cb) : d(std::make_unique<Impl>()) {
     d->dev = device; d->onFrame = std::move(cb);
     int cudaDev = 0;

@@ -434,8 +434,9 @@ void runDragOut() {
     logf("files: the drag %s", ok ? "was dropped" : "ended without a drop"); if (!ok) RemoveDirectoryW(dir.c_str());
     draggingOut = false;
 }
+double shownAt = 0;
 void showViewer() {
-    shown = true;
+    shown = true; shownAt = now();
     if (hostTitle == hostName && !macName.empty()) hostTitle = macName;
     if (wantSave) { saveMac(hostName, hostTitle == hostName ? L"" : hostTitle, trim(textOf(item(IDC_USER))), savePw); wantSave = false; }
     SecureZeroMemory(savePw.data(), savePw.size() * 2); savePw.clear();
@@ -536,7 +537,12 @@ LRESULT CALLBACK viewerProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_DRAG_OUT: runDragOut(); return 0;
     case WM_MOVE: if (panel && IsWindowVisible(panel)) placePanel(); return 0;
     case WM_SESSION_PICTURE: if (session && !shown) showViewer(); return 0;
-    case WM_DEVICE_LOST: if (session) endSession(L"The graphics driver was reset. Connect again."); return 0;
+    case WM_DEVICE_LOST: if (session) { // a saved Mac comes straight back, unless that would only go round in circles
+        bool again = shown && now() - shownAt > 20 && !session->files().busy(), wasFull = full, muted = audioOut && audioOut->muted; std::wstring host = hostName;
+        endSession(L"The graphics driver was reset. Connect again.");
+        if (again) for (size_t i = 0; i < saved.size(); i++) if (!_wcsicmp(saved[i].host.c_str(), host.c_str())) {
+            logf("reconnecting after the graphics fault"); connectSaved(int(i)); if (session) { wantFull = wasFull; if (audioOut) audioOut->muted = muted; } break; }
+    } return 0;
     case WM_HOTKEY: if (full && !IsIconic(h) && inFront()) { releaseKeys(); toggleFull(); } return 0;
     case WM_DISPLAYCHANGE: if (full && !IsIconic(h)) coverScreen(); return 0;
     case WM_TIMER: if (wp == 5) { barTick(); return 0; }

@@ -16,6 +16,8 @@ public:
     IDXGIAdapter* adapter() { return adapter_.Get(); }
     void submit(FramePtr f);   // any thread
     void resized();            // any thread
+    bool deviceLost() { return FAILED(dev_->GetDeviceRemovedReason()); }
+    void reportLost(const char* why); // any thread; tells the window once
     RenderStats takeStats();   // since the last call
     std::atomic<int> videoW{0}, videoH{0};
     static RECT fit(int vw, int vh, int cw, int ch); // the letterboxed picture inside a client area
@@ -32,5 +34,6 @@ private:
     // pacing: Mac timestamp -> local clock
     bool haveBase_ = false; uint32_t ts0_ = 0; double base_ = 0, margin_ = 0.004, ticks_ = 0;
     std::vector<float> gaps_, lat_; double lastShown_ = 0; uint64_t dropped_ = 0; double statsAt_ = 0;
+    std::atomic<bool> lost_{false};
     std::thread thread_;
 };

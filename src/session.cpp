@@ -515,6 +515,7 @@ void Session::videoLoop() {
 void Session::decodeLoop() {
     std::unique_ptr<Decoder> dec;
     dec = std::make_unique<Decoder>(ren_.device(), ren_.adapter(), [this](FramePtr f) { ren_.submit(std::move(f)); });
+    double failingSince = 0; int failures = 0;
     while (!quit_ && !dead_) {
         Picture p; size_t behind;
         {
@@ -526,7 +527,13 @@ void Session::decodeLoop() {
         }
         if (p.key && flushDecoder_.exchange(false)) dec->flush();
         dec->setVisible(streamW_, streamH_);
-        if (!dec->decode(p.data, p.ts, p.firstAt)) { logf("a picture failed to decode; asking for a keyframe"); wantKey_ = true; continue; }
+        if (!dec->decode(p.data, p.ts, p.firstAt)) { logf("a picture failed to decode; asking for a keyframe"); wantKey_ = true;
+            // A fault in the graphics driver spoils the decoder for good, and with no pictures to draw the renderer never finds out.
+            if (!failures++) failingSince = now();
+            if (ren_.deviceLost() || (failures >= 3 && now() - failingSince > 1)) { ren_.reportLost("while decoding"); return; }
+            continue;
+        }
+        failures = 0;
         { std::lock_guard<std::mutex> l(am_); acks_.push_back(p.ts); }
         // The first stream is only the 1080p stand-in; wait for the one at the size asked for.
         if (!finalOffer_ || ren_.videoW != streamW_ || ren_.videoH != streamH_) continue;
