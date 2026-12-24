@@ -75,6 +75,7 @@ file copies in both directions while video plays.
 | `src/ui.*` | the dark theme: colours and drawing |
 | `src/main.cpp` | windows, saved Macs, keyboard, mouse, clipboard |
 
-## Credits
+## License
 
-Sources and their licenses are in [THIRD-PARTY.md](THIRD-PARTY.md). Not affiliated with Apple.
+MacView is under the [MIT license](LICENSE), except `src/aac_tables.h`, which comes from FFmpeg and stays under the LGPL 2.1 or later.
+Other sources and their licenses are in [THIRD-PARTY.md](THIRD-PARTY.md). Not affiliated with Apple.
