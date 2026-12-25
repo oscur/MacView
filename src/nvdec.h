@@ -19,6 +19,18 @@ struct Frame {
 };
 using FramePtr = std::shared_ptr<Frame>;
 
+// Drawing and NVIDIA's copies into our textures both work on the device's one immediate context, from two threads. Each call
+// is safe by itself, but a copy that lands in the middle of a drawing sequence hangs the graphics card now and then
+// ("device hung", within seconds at full speed and about once an hour at 60 fps). So each side holds this for its whole sequence.
+class DeviceLock {
+public:
+    explicit DeviceLock(ID3D11Device* dev) { Com<ID3D11DeviceContext> c; dev->GetImmediateContext(&c); if (SUCCEEDED(c.As(&m_))) m_->Enter(); }
+    ~DeviceLock() { if (m_) m_->Leave(); }
+    DeviceLock(const DeviceLock&) = delete; DeviceLock& operator=(const DeviceLock&) = delete;
+private:
+    Com<ID3D11Multithread> m_;
+};
+
 // HEVC on the NVIDIA driver's own decoder (nvcuvid.dll); nothing is bundled.
 class Decoder {
 public:

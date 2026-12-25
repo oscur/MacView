@@ -246,6 +246,7 @@ void Session::serve() {
     for (;;) {
         uint8_t type = need(1)[0];
         if (double dl = deadline_; dl && now() > dl) throw Error("The Mac did not start its video stream in time."); // it speaks at least every 2 s
+        if (sized_ && finalOffer_ && !offerOut_ && !videoCame_ && !pictured_ && soundHeard_ && layoutOk_ && now() - offeredAt_ > 3) fallBack();
         switch (type) {
         case 0: {
             Bytes h = need(3); int n = rd16(&h[1]);
@@ -372,6 +373,18 @@ void Session::sendPixelSetup() {
     post(kAutoPasteboard);
     lastPoll_ = now(); post({3, 1, 0, 0, 0, 0, 0, 1, 0, 1});
 }
+// A Mac can get into a state where it takes the display size asked for and sends sound, but never a picture (seen after
+// its display settings were changed during a session). It then does send one at a size of its own choosing, which it
+// remembers and prefers over some requests. So ask for other sizes in turn.
+void Session::fallBack() {
+    static const int sizes[][4] = {{2560, 1440, 2560, 1440}, {3840, 2160, 1920, 1080}, {1920, 1080, 1920, 1080}};
+    while (triedSizes_ < int(std::size(sizes))) {
+        auto& z = sizes[triedSizes_++]; if (z[0] == cfg_.pixelW && z[2] == cfg_.pointW) continue;
+        logf("sound but no picture at %dx%d; asking for %dx%d", streamW_.load(), streamH_.load(), z[0], z[1]); status("No picture yet. Trying another display size...");
+        cfg_.pixelW = z[0]; cfg_.pixelH = z[1]; cfg_.pointW = z[2]; cfg_.pointH = z[3];
+        layoutOk_ = portsOk_ = finalOffer_ = false; deadline_ = now() + 20; sendDisplay(false); return; // the next offer starts the wait again
+    }
+}
 void Session::layout(const Bytes& b) {
     if (b.size() < 0x14) throw Error("The Mac described its display in a way this app cannot read.");
     int w = rd16(&b[6]), h = rd16(&b[8]); uint32_t flags = rd32(&b[0x0e]);
@@ -410,7 +423,7 @@ void Session::maybeOffer() {
     if (!portsOk_ || !layoutOk_ || offerOut_) return;
     portsOk_ = false; offerOut_ = true; flushDecoder_ = true; finalOffer_ = sized_.load();
     status(sized_ ? "Starting video..." : "Negotiating video...");
-    deadline_ = now() + 15;
+    deadline_ = now() + 15; offeredAt_ = now(); videoCame_ = false;
     post(mediaOffer(id_, streamW_, streamH_));
 }
 
@@ -490,7 +503,7 @@ void Session::videoLoop() {
             videoHeard_ = at;
             if (kind != SrtpReceiver::Rtp || p.type != 100) { if (kind == SrtpReceiver::Rtp && bad++ < 5) logf("video: payload type %d", p.type); continue; }
             if (p.ssrc != ssrc) { // each offer starts a stream of its own
-                logf("video: stream %08x", p.ssrc);
+                logf("video: stream %08x", p.ssrc); videoCame_ = true;
                 ssrc = p.ssrc; depk = Depacketizer(); rate = RateFeedback(); streamAt = at; asked = false; nextAsk = at + 0.3; flushDecoder_ = true;
             }
             bytes_ += n; packets_++;
@@ -518,7 +531,8 @@ void Session::videoLoop() {
             }
         } else { asked = false; if (ssrc && nextAsk < t) nextAsk = 0; }
         double dl = deadline_;
-        if (dl && t > dl) die(everPorts_ && !ssrc ? "The Mac started its video stream, but none of it reached this PC. Allow MacView through Windows Firewall for UDP ports 5900 and 5901."
+        if (dl && t > dl) die(everPorts_ && !ssrc ? audioPackets_ || soundHeard_ ? "The Mac is sending sound but no picture, so the network is fine. On the Mac, turn Screen Sharing off and on again in System Settings > General > Sharing, or restart the Mac."
+                                                  : "The Mac started its video stream, but none of it reached this PC. Allow MacView through Windows Firewall for UDP ports 5900 and 5901."
                                                   : "The Mac did not start its video stream in time.");
         if (streamAt && !dl && t - videoHeard_ > 48) die("The Mac stopped sending video.");
     }
@@ -568,7 +582,7 @@ void Session::audioLoop() {
             RtpPacket p;
             if (rx.open(buf, n, p) != SrtpReceiver::Rtp || p.type != 101 || !p.size) continue;
             if (p.ssrc != ssrc) { ssrc = p.ssrc; dec->reset(); logf("sound: stream %08x, %zu-byte units", ssrc, p.size); }
-            audioPackets_++;
+            audioPackets_++; soundHeard_ = true;
             if (!dec->decode(p.payload, p.size, pcm) && corrupt++ < 5) logf("sound: a unit of %zu bytes did not decode", p.size);
             if (pictured_) audio_.write(pcm, 480);
         }

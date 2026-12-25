@@ -39,7 +39,7 @@ struct Api {
     int (CU* ctxDestroy)(void*); int (CU* push)(void*); int (CU* pop)(void**);
     int (CU* reg)(void**, void*, unsigned); int (CU* unreg)(void*);
     int (CU* map)(unsigned, void**, void*); int (CU* unmap)(unsigned, void**, void*);
-    int (CU* mappedArray)(void**, void*, unsigned, unsigned); int (CU* copy)(const Copy2D*);
+    int (CU* mappedArray)(void**, void*, unsigned, unsigned); int (CU* copy)(const Copy2D*); int (CU* sync)();
     int (CU* caps)(Caps*); int (CU* create)(void**, CreateInfo*); int (CU* destroy)(void*);
     int (CU* decode)(void*, int*); int (CU* mapFrame)(void*, int, uint64_t*, unsigned*, ProcParams*); int (CU* unmapFrame)(void*, uint64_t);
     int (CU* parserCreate)(void**, ParserParams*); int (CU* parse)(void*, Packet*); int (CU* parserDestroy)(void*);
@@ -54,7 +54,7 @@ struct Api {
         get(c, init, "cuInit"); get(c, d3dDevice, "cuD3D11GetDevice"); get(c, ctxCreate, "cuCtxCreate_v2"); get(c, ctxDestroy, "cuCtxDestroy_v2");
         get(c, push, "cuCtxPushCurrent_v2"); get(c, pop, "cuCtxPopCurrent_v2"); get(c, reg, "cuGraphicsD3D11RegisterResource");
         get(c, unreg, "cuGraphicsUnregisterResource"); get(c, map, "cuGraphicsMapResources"); get(c, unmap, "cuGraphicsUnmapResources");
-        get(c, mappedArray, "cuGraphicsSubResourceGetMappedArray"); get(c, copy, "cuMemcpy2D_v2");
+        get(c, mappedArray, "cuGraphicsSubResourceGetMappedArray"); get(c, copy, "cuMemcpy2D_v2"); get(c, sync, "cuCtxSynchronize");
         get(v, caps, "cuvidGetDecoderCaps"); get(v, create, "cuvidCreateDecoder"); get(v, destroy, "cuvidDestroyDecoder");
         get(v, decode, "cuvidDecodePicture"); get(v, mapFrame, "cuvidMapVideoFrame64"); get(v, unmapFrame, "cuvidUnmapVideoFrame64");
         get(v, parserCreate, "cuvidCreateVideoParser"); get(v, parse, "cuvidParseVideoData"); get(v, parserDestroy, "cuvidDestroyVideoParser");
@@ -111,7 +111,7 @@ struct Decoder::Impl {
     FramePtr takeFrame() {
         for (auto& f : pool) if (f.use_count() == 1) return f;
         if (pool.size() >= 12) return nullptr;
-        auto f = std::make_shared<Frame>();
+        auto f = std::make_shared<Frame>(); DeviceLock lock(dev.Get());
         f->width = w; f->height = h; f->is444 = fmt.chroma == 3; f->bitDepth = fmt.depthLuma + 8;
         f->fullRange = fmt.fmtBits >> 3 & 1; f->bt709 = fmt.matrix != 5 && fmt.matrix != 6; f->p3 = fmt.primaries == 12 || fmt.primaries == 11;
         bool deep = fmt.depthLuma > 0; int planes = f->is444 ? 3 : 2;
@@ -129,6 +129,8 @@ struct Decoder::Impl {
         return f;
     }
     void dropPool() {
+        if (pool.empty()) return;
+        DeviceLock lock(dev.Get());
         for (auto& f : pool) for (auto& r : f->cuda) if (r) { api().unreg(r); r = nullptr; }
         pool.clear();
     }
@@ -143,14 +145,17 @@ struct Decoder::Impl {
             uint64_t src = 0; unsigned pitch = 0; ProcParams pp{}; pp.progressive = 1;
             ck(api().mapFrame(dec, params[2], &src, &pitch, &pp), "cuvidMapVideoFrame");
             int planes = f->is444 ? 3 : 2, bytes = f->bitDepth > 8 ? 2 : 1, W = (w + 1) & ~1, H = (h + 1) & ~1;
-            int r = api().map(planes, f->cuda, nullptr);
+            int r;
+            { DeviceLock lock(dev.Get());
+            r = api().map(planes, f->cuda, nullptr);
             for (int i = 0; !r && i < planes; i++) {
                 Copy2D c{}; c.srcType = 2; c.srcDev = src + uint64_t(pitch) * H * i; c.srcPitch = pitch; c.dstType = 3;
                 r = api().mappedArray(&c.dstArr, f->cuda[i], 0, 0);
                 c.w = size_t(W) * bytes; c.h = !f->is444 && i ? H / 2 : H;
                 if (!r) r = api().copy(&c);
             }
-            api().unmap(planes, f->cuda, nullptr);
+            api().unmap(planes, f->cuda, nullptr); }
+            if (int e = api().sync(); !r) r = e; // a copy within the card returns before it is done, and the decoder reuses its buffer
             api().unmapFrame(dec, src);
             if (testFault) r = 999;
             ck(r, "copying the picture");

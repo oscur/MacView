@@ -20,6 +20,7 @@ public:
     void reportLost(const char* why); // any thread; tells the window once
     RenderStats takeStats();   // since the last call
     std::atomic<int> videoW{0}, videoH{0};
+    std::atomic<bool> measure{true}; // keep the timings takeStats needs
     static RECT fit(int vw, int vh, int cw, int ch); // the letterboxed picture inside a client area
     bool snapshot(std::vector<uint8_t>& bgra, int& w, int& h); // of the last frame drawn; for tests
 private:

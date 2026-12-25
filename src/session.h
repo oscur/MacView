@@ -62,6 +62,7 @@ private:
     void maybeOffer();
     void sendDisplay(bool opening);
     void sendPixelSetup();
+    void fallBack();
     void status(const char* s);
     Bytes need(size_t n);
     void skip(size_t n);
@@ -96,6 +97,7 @@ private:
     std::mutex dm_; std::condition_variable dcv_; std::deque<Picture> pics_;
     std::mutex am_; std::vector<uint32_t> acks_; // decoded pictures to acknowledge
     std::atomic<uint64_t> bytes_{0}, packets_{0}, lost_{0}, audioPackets_{0}; double statsAt_ = 0;
-    std::atomic<double> videoHeard_{0};
+    std::atomic<double> videoHeard_{0}; std::atomic<bool> soundHeard_{false};
+    std::atomic<bool> videoCame_{false}; double offeredAt_ = 0; int triedSizes_ = 0; // since the last offer
     std::vector<std::thread> threads_;
 };

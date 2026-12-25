@@ -45,7 +45,8 @@ sound plays on this PC. That is how Apple's High Performance mode works. Only on
 ## If something goes wrong
 
 The log is `%LOCALAPPDATA%\MacView\macview.log`, rewritten each time the app starts. It holds no passwords or typed keys.
-While video plays it records frame rate, delay and packet loss every second.
+Connections and problems are always logged. Tick *Show and log frame rate and delay* on the first page to also have those
+figures in the title bar and, every second while video plays, in the log.
 
 If the graphics driver has a fault, a saved Mac is reconnected by itself.
 

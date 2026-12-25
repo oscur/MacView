@@ -10,7 +10,7 @@
 #include <algorithm>
 
 namespace {
-enum { IDC_HOST = 100, IDC_USER, IDC_PASS, IDC_REMEMBER, IDC_DISPLAY, IDC_FULL, IDC_SWAP, IDC_CONNECT, IDC_STATUS, IDC_LIST, IDC_NAME, IDC_SAVE, IDC_CANCELCOPY, IDC_ADD, IDC_BACK, IDC_UNDO, IDC_TITLE, IDC_HINT };
+enum { IDC_HOST = 100, IDC_USER, IDC_PASS, IDC_REMEMBER, IDC_DISPLAY, IDC_FULL, IDC_SWAP, IDC_CONNECT, IDC_STATUS, IDC_LIST, IDC_NAME, IDC_SAVE, IDC_CANCELCOPY, IDC_ADD, IDC_BACK, IDC_UNDO, IDC_TITLE, IDC_HINT, IDC_LOG };
 enum { WM_SESSION_STATUS = WM_APP + 1, WM_SESSION_FAILED, WM_SESSION_PICTURE, WM_SESSION_CURSOR, WM_SESSION_CLIP, WM_SESSION_NAME, WM_SESSION_DRAG, WM_SESSION_FOLDER, WM_DEVICE_LOST = WM_APP + 9, WM_SESSION_COPY, WM_DRAG_OUT, WM_SESSION_MOVED };
 enum { SC_MV_FULL = 0x1010, SC_MV_MUTE = 0x1020, SC_MV_SWAP = 0x1030 };
 
@@ -78,21 +78,30 @@ void saveMac(const std::wstring& host, const std::wstring& name, const std::wstr
 
 // ------------------------------------------------------------------ main window
 // Two pages: the saved Macs, and one Mac's details.
-void setStatus(const std::wstring& s, bool bad = false) { warn = bad; SetWindowTextW(item(IDC_STATUS), s.c_str()); InvalidateRect(item(IDC_STATUS), nullptr, TRUE); }
+bool keepStats = false; // show and log frame rate and delay; problems are always logged
+// The message takes the room its text needs. On the first page it grows upward and the list gives way.
+void placeStatus() {
+    bool undo = GetWindowLongW(item(IDC_UNDO), GWL_STYLE) & WS_VISIBLE; int w = page == Home && undo ? 300 : 392; std::wstring s = textOf(item(IDC_STATUS));
+    RECT r{0, 0, S(w), 0}; HDC dc = GetDC(form); HGDIOBJ old = SelectObject(dc, smallFont); DrawTextW(dc, s.c_str(), -1, &r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX); SelectObject(dc, old); ReleaseDC(form, dc);
+    if (page == Edit) { MoveWindow(item(IDC_STATUS), S(24), S(542), S(w), S(94), TRUE); return; }
+    int h = std::clamp<int>(r.bottom + S(4), S(40), S(200)), y = S(512) - h;
+    MoveWindow(item(IDC_STATUS), S(24), y, S(w), h, TRUE); MoveWindow(item(IDC_LIST), S(24), S(72), S(392), y - S(8) - S(72), TRUE); InvalidateRect(form, nullptr, TRUE);
+}
+void setStatus(const std::wstring& s, bool bad = false) { warn = bad; SetWindowTextW(item(IDC_STATUS), s.c_str()); placeStatus(); InvalidateRect(item(IDC_STATUS), nullptr, TRUE); }
 void redrawList() { InvalidateRect(item(IDC_LIST), nullptr, FALSE); }
-void endUndo() { KillTimer(form, 1); SecureZeroMemory(removed.pw.data(), removed.pw.size() * 2); removed = {}; ShowWindow(item(IDC_UNDO), SW_HIDE); }
+void endUndo() { KillTimer(form, 1); SecureZeroMemory(removed.pw.data(), removed.pw.size() * 2); removed = {}; ShowWindow(item(IDC_UNDO), SW_HIDE); placeStatus(); }
 void setBusy(bool busy) {
     for (int id : {IDC_SAVE, IDC_HOST, IDC_USER, IDC_PASS, IDC_NAME, IDC_REMEMBER, IDC_DISPLAY, IDC_FULL, IDC_SWAP, IDC_BACK}) EnableWindow(item(id), !busy);
     SetWindowTextW(item(IDC_CONNECT), busy ? L"Cancel" : L"Connect"); SetWindowTextW(item(IDC_ADD), busy ? L"Cancel" : L"Add a Mac"); redrawList(); InvalidateRect(form, nullptr, FALSE);
 }
 void showPage(Page p) {
     page = p; endUndo(); setStatus(L"");
-    for (int id : {IDC_LIST, IDC_ADD, IDC_HINT}) ShowWindow(item(id), p == Home ? SW_SHOW : SW_HIDE);
+    for (int id : {IDC_LIST, IDC_ADD, IDC_HINT, IDC_LOG}) ShowWindow(item(id), p == Home ? SW_SHOW : SW_HIDE);
     if (p == Home && saved.empty()) ShowWindow(item(IDC_LIST), SW_HIDE);
     for (int id : {IDC_BACK, IDC_HOST, IDC_USER, IDC_PASS, IDC_NAME, IDC_DISPLAY, IDC_REMEMBER, IDC_FULL, IDC_SWAP, IDC_CONNECT, IDC_SAVE}) ShowWindow(item(id), p == Edit ? SW_SHOW : SW_HIDE);
     for (HWND c = GetWindow(form, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) if (GetDlgCtrlID(c) == 0xffff) ShowWindow(c, p == Edit ? SW_SHOW : SW_HIDE); // the field labels
     if (p == Home) { SetWindowTextW(item(IDC_TITLE), L"Your Macs"); SetWindowTextW(item(IDC_PASS), L""); editing.clear(); }
-    MoveWindow(item(IDC_TITLE), S(24), S(p == Home ? 22 : 58), S(392), S(36), TRUE); MoveWindow(item(IDC_STATUS), S(24), S(p == Home ? 472 : 542), S(p == Home ? 300 : 392), S(p == Home ? 40 : 60), TRUE);
+    MoveWindow(item(IDC_TITLE), S(24), S(p == Home ? 22 : 58), S(392), S(36), TRUE); placeStatus();
     InvalidateRect(form, nullptr, TRUE); SetFocus(item(p == Home ? (saved.empty() ? IDC_ADD : IDC_LIST) : IDC_HOST));
 }
 void fillFrom(const std::wstring& host) {
@@ -139,7 +148,7 @@ void startSession() {
     cfg.pixelW = z.pw; cfg.pixelH = z.ph; cfg.pointW = z.sw; cfg.pointH = z.sh;
     hostName = host; movedTo.clear(); progressText = L"Connecting..."; setBusy(true); shown = false; fullHinted = false;
     try {
-        renderer = std::make_unique<Renderer>(viewer); audioOut = std::make_unique<AudioOut>();
+        renderer = std::make_unique<Renderer>(viewer); renderer->measure = keepStats; audioOut = std::make_unique<AudioOut>();
         SessionEvents ev;
         auto text = [](UINT msg) { return [msg](const std::string& s) { PostMessageW(viewer, msg, 0, LPARAM(new std::wstring(widen(s)))); }; };
         ev.status = text(WM_SESSION_STATUS); ev.failed = text(WM_SESSION_FAILED); ev.clipboard = text(WM_SESSION_CLIP); ev.macName = text(WM_SESSION_NAME); ev.moved = text(WM_SESSION_MOVED);
@@ -162,7 +171,7 @@ void removeMac(const Saved& m) {
     auto get = [&](const wchar_t* k) { return setting(m.host.c_str(), k); }; endUndo();
     removed = {m.host, get(L"name"), get(L"user"), get(L"size"), get(L"full"), get(L"swap"), {}}; loadPassword(m.host, removed.pw);
     forget(m.host); store(m.host, nullptr, nullptr); loadHosts(); auto keep = std::move(removed); removed = {}; showPage(Home); removed = std::move(keep);
-    setStatus(L"Removed " + m.name + L"."); ShowWindow(item(IDC_UNDO), SW_SHOW); SetTimer(form, 1, 12000, nullptr);
+    setStatus(L"Removed " + m.name + L"."); ShowWindow(item(IDC_UNDO), SW_SHOW); placeStatus(); SetTimer(form, 1, 12000, nullptr);
 }
 void undoRemove() {
     if (removed.host.empty()) return; Removed m = removed; const wchar_t* h = m.host.c_str();
@@ -218,7 +227,7 @@ LRESULT drawButton(const NMCUSTOMDRAW& d) {
     if (d.dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
     int id = int(d.hdr.idFrom); HWND h = d.hdr.hwndFrom; bool over = d.uItemState & CDIS_HOT, down = d.uItemState & CDIS_SELECTED, off = d.uItemState & CDIS_DISABLED, focus = d.uItemState & CDIS_FOCUS && ui::keyboardCues(h);
     ui::Canvas c(d.hdc, d.rc); RECT r = d.rc; std::wstring s = textOf(h); COLORREF ink = off ? ui::kOff : ui::kText; const UINT mid = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
-    if (id == IDC_REMEMBER || id == IDC_FULL || id == IDC_SWAP) {
+    if (id == IDC_REMEMBER || id == IDC_FULL || id == IDC_SWAP || id == IDC_LOG) {
         bool on = Button_GetCheck(h) == BST_CHECKED; int y = (r.top + r.bottom) / 2; RECT b{r.left, y - S(10), r.left + S(20), y + S(10)}, t{b.right + S(10), r.top, r.right, r.bottom};
         ui::box(c.dc, b, S(5), on ? (off ? ui::kLine : ui::kAccent) : over ? ui::kCardHot : ui::kCard, focus ? ui::kText : on ? ui::kNone : ui::kLine, float(S(focus ? 2 : 1)));
         if (on) ui::text(c.dc, ui::kTick, b, glyphFont, RGB(255, 255, 255), mid); ui::text(c.dc, s, t, font, ink); return CDRF_SKIPDEFAULT;
@@ -453,7 +462,7 @@ void showViewer() {
     SetWindowPos(viewer, HWND_TOP, wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - h) / 2, w, h, SWP_NOACTIVATE);
     if (wantFull && !full) toggleFull(); // before it is seen
     ShowWindow(viewer, SW_SHOW); ShowWindow(form, SW_HIDE); SetForegroundWindow(viewer);
-    SetTimer(viewer, 1, 1000, nullptr); clipSeq = GetClipboardSequenceNumber();
+    SetWindowTextW(viewer, hostTitle.c_str()); SetTimer(viewer, 1, 1000, nullptr); clipSeq = GetClipboardSequenceNumber();
     SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
 }
 void endSession(const std::wstring& message, bool bad) {
@@ -556,7 +565,7 @@ LRESULT CALLBACK viewerProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (wp == 3) { KillTimer(h, 3); if (!dropped.empty()) { dropped.clear(); TransferStatus t; t.failed = true; t.text = L"The Mac cannot take files there. Drop them on its desktop, a folder or a Finder window."; if (!copying) showPanel(t); } return 0; }
         if (wp == 4) { KillTimer(h, 4); if (session) session->click(dragAt.x, dragAt.y, 0, 0); return 0; }
         if (panelUntil && now() > panelUntil) { panelUntil = 0; ShowWindow(panel, SW_HIDE); }
-        if (session && renderer) {
+        if (keepStats && session && renderer) {
         RenderStats r = renderer->takeStats(); MediaStats n = session->takeStats(); wchar_t t[256];
         swprintf(t, 256, L"%s  -  %.0f fps, %.1f Mbit/s, %.0f ms, %llu lost, %llu skipped",
                  hostTitle.c_str(), r.fps, n.mbps, r.latencyMs, n.lost, r.dropped);
@@ -599,9 +608,10 @@ LRESULT CALLBACK formProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) { for (auto& x : frames) if (x.id == id) InvalidateRect(h, &x.r, FALSE); return 0; }
         if (id == IDOK) { // Enter
             id = GetDlgCtrlID(f); if (id == IDC_LIST && !session) { connectSaved(ListBox_GetCurSel(f)); return 0; }
-            if (id != IDC_ADD && id != IDC_SAVE && id != IDC_BACK && id != IDC_UNDO && id != IDC_DISPLAY) id = page == Home ? (session ? IDC_ADD : 0) : IDC_CONNECT;
+            if (id != IDC_ADD && id != IDC_SAVE && id != IDC_BACK && id != IDC_UNDO && id != IDC_DISPLAY && id != IDC_LOG) id = page == Home ? (session ? IDC_ADD : 0) : IDC_CONNECT;
         } else if (id == IDCANCEL) id = session ? IDC_CONNECT : page == Edit ? IDC_BACK : 0; // Escape
         else if (HIWORD(wp)) return 0;
+        if (id == IDC_LOG) { keepStats = Button_GetCheck(item(IDC_LOG)); store(L"*app", L"log", keepStats ? L"1" : L"0"); return 0; }
         if (session) { if (id == IDC_CONNECT || id == IDC_ADD) endSession(L"Cancelled."); return 0; }
         switch (id) {
         case IDC_CONNECT: startSession(); break; case IDC_SAVE: saveFromForm(); break; case IDC_ADD: editMac(L"", L"Add a Mac"); break;
@@ -636,7 +646,7 @@ LRESULT CALLBACK formProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(h, m, wp, lp);
 }
 void buildForm() {
-    const int L = 24, W = 392, H = 616;
+    const int L = 24, W = 392, H = 640;
     auto add = [&](const wchar_t* cls, const wchar_t* text, DWORD style, int id, int x, int y, int w, int h, HFONT f = nullptr) {
         HWND c = CreateWindowExW(0, cls, text, WS_CHILD | style, S(x), S(y), S(w), S(h), form, HMENU(INT_PTR(id)), inst, nullptr); SendMessageW(c, WM_SETFONT, WPARAM(f ? f : font), TRUE); return c;
     };
@@ -651,7 +661,8 @@ void buildForm() {
     HWND list = add(L"LISTBOX", L"", WS_TABSTOP | WS_VSCROLL | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, IDC_LIST, L, 72, W, 392); SetWindowSubclass(list, listProc, 1, 0); SetWindowTheme(list, L"DarkMode_Explorer", nullptr);
     add(L"BUTTON", L"Undo", WS_TABSTOP, IDC_UNDO, L + W - 80, 470, 80, 34);
     add(L"BUTTON", L"Add a Mac", WS_TABSTOP, IDC_ADD, L, 518, W, 42);
-    add(L"STATIC", L"To leave full screen: Ctrl+Alt+Enter, or point at the top middle", SS_CENTER, IDC_HINT, L, 576, W, 20, smallFont);
+    add(L"STATIC", L"To leave full screen: Ctrl+Alt+Enter, or point at the top middle", SS_CENTER, IDC_HINT, L, 570, W, 20, smallFont);
+    add(L"BUTTON", L"Show and log frame rate and delay", WS_TABSTOP | BS_AUTOCHECKBOX, IDC_LOG, L, 600, W, 28); keepStats = setting(L"*app", L"log") == L"1"; Button_SetCheck(item(IDC_LOG), keepStats);
     // one Mac
     int y = 106; field(L"Address (IP or name)", L"192.168.1.20", IDC_HOST, L, y, W); y += 68;
     field(L"User name on the Mac", L"", IDC_USER, L, y, 190); field(L"Password", L"", IDC_PASS, L + 202, y, 190, ES_PASSWORD); y += 68;

@@ -1,15 +1,15 @@
 #include <winver.h>
 1 ICON "macview.ico"
 1 VERSIONINFO
-FILEVERSION 1,2,0,0
-PRODUCTVERSION 1,2,0,0
+FILEVERSION 1,3,0,0
+PRODUCTVERSION 1,3,0,0
 FILETYPE VFT_APP
 {
   BLOCK "StringFileInfo" { BLOCK "040904b0" {
     VALUE "FileDescription", "MacView"
     VALUE "ProductName", "MacView"
-    VALUE "FileVersion", "1.2"
-    VALUE "ProductVersion", "1.2"
+    VALUE "FileVersion", "1.3"
+    VALUE "ProductVersion", "1.3"
   } }
   BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 }
 }

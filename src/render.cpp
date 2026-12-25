@@ -106,6 +106,7 @@ RECT Renderer::fit(int vw, int vh, int cw, int ch) {
 }
 
 void Renderer::draw(const Frame& f) {
+    DeviceLock lock(dev_.Get());
     Com<ID3D11Texture2D> back; Com<ID3D11RenderTargetView> rtv;
     if (FAILED(swap_->GetBuffer(0, IID_PPV_ARGS(&back))) || FAILED(dev_->CreateRenderTargetView(back.Get(), nullptr, &rtv))) return;
     RECT r = fit(f.width, f.height, bw_, bh_);
@@ -159,7 +160,7 @@ void Renderer::loop() {
         if (resize) {
             RECT rc; GetClientRect(hwnd_, &rc);
             if (rc.right > 0 && rc.bottom > 0 && (rc.right != bw_ || rc.bottom != bh_)) {
-                bw_ = rc.right; bh_ = rc.bottom; ctx_->OMSetRenderTargets(0, nullptr, nullptr); ctx_->Flush();
+                DeviceLock lock(dev_.Get()); bw_ = rc.right; bh_ = rc.bottom; ctx_->OMSetRenderTargets(0, nullptr, nullptr); ctx_->Flush();
                 swap_->ResizeBuffers(0, bw_, bh_, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT);
             }
         }
@@ -168,7 +169,7 @@ void Renderer::loop() {
         draw(*f);
         HRESULT r = swap_->Present(1, 0);
         if (r == DXGI_ERROR_DEVICE_REMOVED || r == DXGI_ERROR_DEVICE_RESET) { reportLost("while drawing"); break; }
-        if (fresh) {
+        if (fresh && measure) {
             double t = now(); std::lock_guard<std::mutex> l(m_);
             if (lastShown_ > 0) gaps_.push_back(float((t - lastShown_) * 1000));
             lat_.push_back(float((t - f->arrived) * 1000)); lastShown_ = t;
